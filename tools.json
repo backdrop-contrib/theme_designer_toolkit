@@ -37,13 +37,6 @@
       "project": "https://backdropcms.org/project/css_injector",
       "path": "admin/appearance/css-injector"
     },
-    "backdrop_theme_setup": {
-      "name": "Theme Setup",
-      "description": "A reusable JSON-based library for importing sample content and configuring Backdrop CMS themes.",
-      "project": "https://github.com/shabib-m/backdrop_theme_setup",
-      "path": "",
-      "type": "library"
-    },
     "theme_setup_builder": {
       "name": "Theme Setup Builder",
       "description": "A tool for exporting site configuration and sample content for use with the Theme Setup library.",
@@ -76,6 +69,11 @@
       "name": "Drupal 7 Compatible",
       "description": "A base theme for adapting Drupal 7 themes to Backdrop CMS.",
       "project": "https://backdropcms.org/project/d7compatible"
+    },
+    "theme_setup": {
+      "name": "Theme Setup",
+      "description": "A demonstration theme providing the Theme Setup library for importing sample content and theme configuration. Required by Theme Builder when including the library in new themes.",
+      "project": "https://github.com/backdrop-contrib/theme_setup"
     }
   }
 }
