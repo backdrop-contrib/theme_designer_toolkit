@@ -1,0 +1,190 @@
+<?php
+/**
+ * @file
+ * Provides a central interface for theme design and development tools and base themes.
+ */
+
+/**
+ * Implements hook_menu().
+ */
+function theme_designer_toolkit_menu() {
+  $items = array();
+
+  $items['admin/appearance/toolkit'] = array(
+    'title' => 'Theme Designer Toolkit',
+    'description' => 'Discover and access theme design and development tools and base themes.',
+    'page callback' => 'theme_designer_toolkit_admin_page',
+    'access arguments' => array('access theme designer toolkit'),
+    'type' => MENU_NORMAL_ITEM,
+    'file' => 'theme_designer_toolkit.admin.inc',
+  );
+
+  $items['admin/appearance/toolkit/tools'] = array(
+    'title' => 'Tools',
+    'type' => MENU_DEFAULT_LOCAL_TASK,
+    'weight' => 0,
+  );
+
+  $items['admin/appearance/toolkit/themes'] = array(
+    'title' => 'Base Themes',
+    'page callback' => 'theme_designer_toolkit_admin_page',
+    'page arguments' => array('themes'),
+    'access arguments' => array('access theme designer toolkit'),
+    'type' => MENU_LOCAL_TASK,
+    'file' => 'theme_designer_toolkit.admin.inc',
+    'weight' => 1,
+  );
+
+  return $items;
+}
+
+/**
+ * Implements hook_permission().
+ */
+function theme_designer_toolkit_permission() {
+  return array(
+    'access theme designer toolkit' => array(
+      'title' => t('Access Theme Designer Toolkit'),
+      'description' => t('Access the theme design and development tools interface.'),
+    ),
+  );
+}
+
+
+
+/**
+ * Loads the validated registry, preferring the local copy.
+ */
+function theme_designer_toolkit_get_registry() {
+  $path = backdrop_get_path('module', 'theme_designer_toolkit');
+  $files = array(
+    'public://theme_designer_toolkit/tools.json',
+    $path . '/tools.json',
+  );
+
+  foreach ($files as $file) {
+    if (!is_readable($file)) {
+      continue;
+    }
+
+    // Bound the read even if a local file has unexpectedly grown.
+    $contents = file_get_contents($file, FALSE, NULL, 0, 262145);
+    if ($contents === FALSE || strlen($contents) > 262144) {
+      continue;
+    }
+    $data = json_decode($contents, TRUE);
+    if (theme_designer_toolkit_validate_tools($data)) {
+      return $data;
+    }
+  }
+
+  return array('tools' => array(), 'themes' => array());
+}
+
+/**
+ * Returns the tools list (retains the existing helper).
+ */
+function theme_designer_toolkit_get_tools() {
+  $registry = theme_designer_toolkit_get_registry();
+  return $registry['tools'];
+}
+
+/**
+ * Validates the version 2 tools and base themes registry.
+ */
+function theme_designer_toolkit_validate_tools($data) {
+  if (!is_array($data) ||
+      !isset($data['version'], $data['tools'], $data['themes']) ||
+      $data['version'] !== 2 ||
+      !is_array($data['tools']) || !is_array($data['themes'])) {
+    return FALSE;
+  }
+
+  foreach (array('tools', 'themes') as $section) {
+    foreach ($data[$section] as $name => $project) {
+      if (!is_string($name) ||
+          !preg_match('/^[a-z][a-z0-9_]*$/D', $name) ||
+          !is_array($project)) {
+        return FALSE;
+      }
+
+      foreach (array('name', 'description', 'project') as $key) {
+        if (!isset($project[$key]) || !is_string($project[$key]) ||
+            trim($project[$key]) === '') {
+          return FALSE;
+        }
+      }
+
+      if (!valid_url($project['project'], TRUE) ||
+          strpos($project['project'], 'https://') !== 0) {
+        return FALSE;
+      }
+
+      if ($section === 'tools') {
+        if (!isset($project['path']) || !is_string($project['path']) ||
+            ($project['path'] !== '' &&
+            !preg_match('#^admin/[a-zA-Z0-9_/-]+$#D', $project['path']))) {
+          return FALSE;
+        }
+        // Tools are modules unless explicitly identified as libraries.
+        if (array_key_exists('type', $project) &&
+            !in_array($project['type'], array('module', 'library'), TRUE)) {
+          return FALSE;
+        }
+        if (isset($project['type']) && $project['type'] === 'library' &&
+            $project['path'] !== '') {
+          return FALSE;
+        }
+      }
+    }
+  }
+
+  return TRUE;
+}
+
+/**
+ * Downloads and updates the tools and base themes registry.
+ *
+ * @return bool
+ *   TRUE on success, or FALSE on failure.
+ */
+function theme_designer_toolkit_update_tools() {
+  $url = 'https://raw.githubusercontent.com/backdrop-contrib/theme_designer_toolkit/main/tools.json';
+
+  $response = backdrop_http_request($url, array(
+    'timeout' => 10,
+    'max_redirects' => 0,
+  ));
+
+  // Check the HTTP response.
+  if (!isset($response->code, $response->data) || $response->code != 200 ||
+      !is_string($response->data) || $response->data === '' ||
+      strlen($response->data) > 262144) {
+    return FALSE;
+  }
+
+  // Validate the downloaded JSON.
+  $data = json_decode($response->data, TRUE);
+
+  if (!theme_designer_toolkit_validate_tools($data)) {
+    return FALSE;
+  }
+
+  // Prepare the local directory.
+  $directory = 'public://theme_designer_toolkit';
+
+  if (!file_prepare_directory($directory, FILE_CREATE_DIRECTORY | FILE_MODIFY_PERMISSIONS)) {
+    return FALSE;
+  }
+
+  // Save the validated tools registry.
+  $destination = $directory . '/tools.json';
+
+  $file = file_unmanaged_save_data(
+    $response->data,
+    $destination,
+    FILE_EXISTS_REPLACE
+  );
+
+  return $file !== FALSE;
+}
